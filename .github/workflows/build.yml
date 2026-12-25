@@ -34,11 +34,16 @@ jobs:
             exit 1
           fi
 
-          # Sadece AU formatini aktif birak, LTO'yu kapat (hizli link icin)
+          SRC_DIR=$(dirname "$CMAKE_FILE")
+
+          # Sadece AU formatini aktif birak, LTO'yu kapat
           sed -i '' 's/set(MIXRUM_FORMATS VST3 AU Standalone)/set(MIXRUM_FORMATS AU)/g' "$CMAKE_FILE"
           sed -i '' '/juce_recommended_lto_flags/d' "$CMAKE_FILE"
 
-          echo "SRC_DIR=$(dirname "$CMAKE_FILE")" >> "$GITHUB_ENV"
+          # PluginEditor.cpp satir 98 dsp:: -> mixrum::dsp:: cakisma duzeltmesi
+          sed -i '' 's/const dsp::Phase2Recipe/const mixrum::dsp::Phase2Recipe/g; s/const dsp::Phase3Recipe/const mixrum::dsp::Phase3Recipe/g' "$SRC_DIR/Source/PluginEditor.cpp"
+
+          echo "SRC_DIR=$SRC_DIR" >> "$GITHUB_ENV"
 
       - name: Configure CMake (AU Only)
         run: |
@@ -46,7 +51,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          # Not: Sadece M1/M2/M3/M4 Mac kullaniyorsan ustteki satiri "arm64" yap (2 dk surer)
 
       - name: Build MIXRUM_AU Only
         run: cmake --build build --config Release --target MIXRUM_AU --parallel 3
