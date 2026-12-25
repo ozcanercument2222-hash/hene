@@ -1,4 +1,4 @@
-name: Unzip & Build MIXRUM (macOS Logicc Pro)
+name: Unzip & Build MIXRUM (macOS Logic Pro)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 jobs:
   build-macos-logic:
     name: macOS Universal (AU + VST3 + Standalone)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -93,4 +93,3 @@ jobs:
         with:
           name: MIXRUM-Phase7-macOS-Universal-LogicPro
           path: MIXRUM-Phase7-macOS-Universal-LogicPro.zip
-        
