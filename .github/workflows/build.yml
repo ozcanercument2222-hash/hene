@@ -13,20 +13,24 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Locate Source (Direct Repo or Uploaded ZIP)
+      - name: Locate Source & Auto-Patch
         run: |
           set -e
           if [ -f "CMakeLists.txt" ]; then
-            echo "Kaynak repo kok dizininde bulundu."
             SRC_DIR="."
           else
-            ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*mixrum*.zip" | head -n 1)
-            [ -z "$ZIP_FILE" ] && ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+            if [ -f "Mixrum_Phase7_Final_LogicPro.zip" ]; then
+              ZIP_FILE="Mixrum_Phase7_Final_LogicPro.zip"
+            else
+              ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
+            fi
+
             if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Ne CMakeLists.txt ne de .zip dosyasi bulundu!"
+              echo "ERROR: Repo kok dizininde .zip dosyasi bulunamadi!"
               exit 1
             fi
-            echo "ZIP aciliyor: $ZIP_FILE"
+
+            echo "Acilan ZIP: $ZIP_FILE"
             rm -rf extracted
             mkdir -p extracted
             unzip -oq "$ZIP_FILE" -d extracted
@@ -37,6 +41,12 @@ jobs:
             fi
             SRC_DIR=$(dirname "$CMAKE_FILE")
           fi
+
+          # Eski veya yeni ZIP fark etmeksizin sadece AU + LTO kapali + dsp:: cakisma yamasi
+          sed -i '' 's/set(MIXRUM_FORMATS VST3 AU Standalone)/set(MIXRUM_FORMATS AU)/g' "$SRC_DIR/CMakeLists.txt"
+          sed -i '' '/juce_recommended_lto_flags/d' "$SRC_DIR/CMakeLists.txt"
+          sed -i '' 's/const dsp::Phase2Recipe/const mixrum::dsp::Phase2Recipe/g; s/const dsp::Phase3Recipe/const mixrum::dsp::Phase3Recipe/g' "$SRC_DIR/Source/PluginEditor.cpp"
+
           echo "SRC_DIR=$SRC_DIR" >> "$GITHUB_ENV"
 
       - name: Configure CMake (AU Only, Universal arm64 + x86_64)
