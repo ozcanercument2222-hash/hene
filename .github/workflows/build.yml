@@ -1,4 +1,4 @@
-name: Unzip & Build MIXRUM (macOS Logic Pro)
+name: Build MIXRUM AU Only (Logic Pro)
 
 on:
   push:
@@ -6,90 +6,68 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-macos-logic:
-    name: macOS Universal (AU + VST3 + Standalone)
+  build-au-only:
+    name: macOS AU Only (Logic Pro)
     runs-on: macos-15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Find & Extract ZIP
+      - name: Extract ZIP & Force AU-Only Build
         run: |
           set -e
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*mixrum*.zip" | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
-          fi
+          [ -z "$ZIP_FILE" ] && ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
             echo "ERROR: Repo kok dizininde .zip dosyasi bulunamadi!"
             exit 1
           fi
 
-          echo "Aciliyor: $ZIP_FILE"
           rm -rf extracted
           mkdir -p extracted
           unzip -oq "$ZIP_FILE" -d extracted
 
           CMAKE_FILE=$(find extracted -maxdepth 3 -name "CMakeLists.txt" -not -path "*/__MACOSX/*" | head -n 1)
           if [ -z "$CMAKE_FILE" ]; then
-            echo "ERROR: ZIP icinde CMakeLists.txt bulunamadi!"
+            echo "ERROR: CMakeLists.txt bulunamadi!"
             exit 1
           fi
 
-          SRC_DIR=$(dirname "$CMAKE_FILE")
-          echo "Kaynak klasoru: $SRC_DIR"
-          echo "SRC_DIR=$SRC_DIR" >> "$GITHUB_ENV"
+          # Sadece AU formatini aktif birak, LTO'yu kapat (hizli link icin)
+          sed -i '' 's/set(MIXRUM_FORMATS VST3 AU Standalone)/set(MIXRUM_FORMATS AU)/g' "$CMAKE_FILE"
+          sed -i '' '/juce_recommended_lto_flags/d' "$CMAKE_FILE"
 
-      - name: Configure CMake (Universal arm64 + x86_64)
+          echo "SRC_DIR=$(dirname "$CMAKE_FILE")" >> "$GITHUB_ENV"
+
+      - name: Configure CMake (AU Only)
         run: |
           cmake -S "$SRC_DIR" -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          # Not: Sadece M1/M2/M3/M4 Mac kullaniyorsan ustteki satiri "arm64" yap (2 dk surer)
 
-      - name: Build MIXRUM (AU + VST3 + Standalone + QA)
-        run: cmake --build build --config Release --parallel
+      - name: Build MIXRUM_AU Only
+        run: cmake --build build --config Release --target MIXRUM_AU --parallel 3
 
-      - name: Codesign & Package for Logic Pro
+      - name: Codesign & Zip AU
         run: |
           set -e
-          mkdir -p release_mac
-
+          mkdir -p release_au
           AU_PATH=$(find build -type d -name "MIXRUM.component" | head -n 1)
-          VST3_PATH=$(find build -type d -name "MIXRUM.vst3" | head -n 1)
-          APP_PATH=$(find build -type d -name "MIXRUM.app" | head -n 1)
-          QA_PATH=$(find build -type f -name "MixrumQA" -perm +111 | head -n 1)
-
           if [ -z "$AU_PATH" ]; then
             echo "ERROR: MIXRUM.component bulunamadi!"
             exit 1
           fi
 
-          cp -R "$AU_PATH" release_mac/MIXRUM.component
-          codesign --force --deep --sign - release_mac/MIXRUM.component
+          cp -R "$AU_PATH" release_au/MIXRUM.component
+          codesign --force --deep --sign - release_au/MIXRUM.component
+          ditto -c -k --sequesterRsrc release_au MIXRUM-LogicPro-AU.zip
+          ls -lh MIXRUM-LogicPro-AU.zip
 
-          if [ -n "$VST3_PATH" ]; then
-            cp -R "$VST3_PATH" release_mac/MIXRUM.vst3
-            codesign --force --deep --sign - release_mac/MIXRUM.vst3
-          fi
-
-          if [ -n "$APP_PATH" ]; then
-            cp -R "$APP_PATH" release_mac/MIXRUM.app
-            codesign --force --deep --sign - release_mac/MIXRUM.app
-          fi
-
-          if [ -n "$QA_PATH" ]; then
-            "$QA_PATH" --self-test --out qa_output || echo "QA uyari ile bitti"
-            cp -f qa_output/qa_report.md release_mac/ 2>/dev/null || true
-            cp -f qa_output/qa_report.json release_mac/ 2>/dev/null || true
-          fi
-
-          ditto -c -k --sequesterRsrc release_mac MIXRUM-Phase7-macOS-Universal-LogicPro.zip
-          ls -lh MIXRUM-Phase7-macOS-Universal-LogicPro.zip
-
-      - name: Upload macOS Logic Pro Artifact
+      - name: Upload AU Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MIXRUM-Phase7-macOS-Universal-LogicPro
-          path: MIXRUM-Phase7-macOS-Universal-LogicPro.zip
+          name: MIXRUM-LogicPro-AU
+          path: MIXRUM-LogicPro-AU.zip
