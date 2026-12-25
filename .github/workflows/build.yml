@@ -1,4 +1,4 @@
-name: Unzip & Build MIXRUM (macOS Logic Pro)
+name: Unzip & Build MIXRUM (macOS Logicc Pro)
 
 on:
   push:
