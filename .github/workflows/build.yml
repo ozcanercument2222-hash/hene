@@ -1,4 +1,4 @@
-name: Build MIXRUM AU Only (Logic Pro)
+name: Build MIXRUM AU (macOS Logic Pro)
 
 on:
   push:
@@ -7,55 +7,50 @@ on:
 
 jobs:
   build-au-only:
-    name: macOS AU Only (Logic Pro)
-    runs-on: macos-15
+    name: macOS Universal AU (Logic Pro)
+    runs-on: macos-26
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract ZIP & Force AU-Only Build
+      - name: Locate Source (Direct Repo or Uploaded ZIP)
         run: |
           set -e
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*mixrum*.zip" | head -n 1)
-          [ -z "$ZIP_FILE" ] && ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Repo kok dizininde .zip dosyasi bulunamadi!"
-            exit 1
+          if [ -f "CMakeLists.txt" ]; then
+            echo "Kaynak repo kok dizininde bulundu."
+            SRC_DIR="."
+          else
+            ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*mixrum*.zip" | head -n 1)
+            [ -z "$ZIP_FILE" ] && ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Ne CMakeLists.txt ne de .zip dosyasi bulundu!"
+              exit 1
+            fi
+            echo "ZIP aciliyor: $ZIP_FILE"
+            rm -rf extracted
+            mkdir -p extracted
+            unzip -oq "$ZIP_FILE" -d extracted
+            CMAKE_FILE=$(find extracted -maxdepth 3 -name "CMakeLists.txt" -not -path "*/__MACOSX/*" | head -n 1)
+            if [ -z "$CMAKE_FILE" ]; then
+              echo "ERROR: ZIP icinde CMakeLists.txt bulunamadi!"
+              exit 1
+            fi
+            SRC_DIR=$(dirname "$CMAKE_FILE")
           fi
-
-          rm -rf extracted
-          mkdir -p extracted
-          unzip -oq "$ZIP_FILE" -d extracted
-
-          CMAKE_FILE=$(find extracted -maxdepth 3 -name "CMakeLists.txt" -not -path "*/__MACOSX/*" | head -n 1)
-          if [ -z "$CMAKE_FILE" ]; then
-            echo "ERROR: CMakeLists.txt bulunamadi!"
-            exit 1
-          fi
-
-          SRC_DIR=$(dirname "$CMAKE_FILE")
-
-          # Sadece AU formatini aktif birak, LTO'yu kapat
-          sed -i '' 's/set(MIXRUM_FORMATS VST3 AU Standalone)/set(MIXRUM_FORMATS AU)/g' "$CMAKE_FILE"
-          sed -i '' '/juce_recommended_lto_flags/d' "$CMAKE_FILE"
-
-          # PluginEditor.cpp satir 98 dsp:: -> mixrum::dsp:: cakisma duzeltmesi
-          sed -i '' 's/const dsp::Phase2Recipe/const mixrum::dsp::Phase2Recipe/g; s/const dsp::Phase3Recipe/const mixrum::dsp::Phase3Recipe/g' "$SRC_DIR/Source/PluginEditor.cpp"
-
           echo "SRC_DIR=$SRC_DIR" >> "$GITHUB_ENV"
 
-      - name: Configure CMake (AU Only)
+      - name: Configure CMake (AU Only, Universal arm64 + x86_64)
         run: |
           cmake -S "$SRC_DIR" -B build \
             -DCMAKE_BUILD_TYPE=Release \
+            -DMIXRUM_AU_ONLY=ON \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
-      - name: Build MIXRUM_AU Only
+      - name: Build MIXRUM_AU
         run: cmake --build build --config Release --target MIXRUM_AU --parallel 3
 
-      - name: Codesign & Zip AU
+      - name: Codesign & Package for Logic Pro
         run: |
           set -e
           mkdir -p release_au
@@ -66,11 +61,12 @@ jobs:
           fi
 
           cp -R "$AU_PATH" release_au/MIXRUM.component
+          xattr -cr release_au/MIXRUM.component || true
           codesign --force --deep --sign - release_au/MIXRUM.component
           ditto -c -k --sequesterRsrc release_au MIXRUM-LogicPro-AU.zip
           ls -lh MIXRUM-LogicPro-AU.zip
 
-      - name: Upload AU Artifact
+      - name: Upload Logic Pro AU Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MIXRUM-LogicPro-AU
